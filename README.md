@@ -90,22 +90,29 @@
     let html5QrCode;
     let isScanning = false;
 
-    // 外部ライブラリ（html5-qrcode）の読み込み
+    function onLibReady() {
+      startCameraBtn.disabled = false;
+      startCameraBtn.textContent = '📷 カメラを起動する';
+      statusEl.textContent = '準備完了！上の青いボタンを押してください';
+      statusEl.style.color = '#28a745';
+    }
+
+    // 外部ライブラリ（html5-qrcode）の読み込み（2段階フォールバック付き）
     (function loadScannerLib() {
-      const script = document.createElement('script');
-      const parts = ['https:', '//', 'https://unpkg.com', 'html5-qrcode@2.3.8/', 'html5-qrcode.min.js'];
-      script.src = parts.join('');
-      script.onload = function() {
-        startCameraBtn.disabled = false;
-        startCameraBtn.textContent = '📷 カメラを起動する';
-        statusEl.textContent = '準備完了！上の青いボタンを押してください';
-        statusEl.style.color = '#28a745';
+      const s1 = document.createElement('script');
+      s1.src = 'https://unpkg.com';
+      s1.onload = onLibReady;
+      s1.onerror = function() {
+        const s2 = document.createElement('script');
+        s2.src = 'https://cloudflare.com';
+        s2.onload = onLibReady;
+        s2.onerror = function() {
+          statusEl.textContent = '外部プログラムの読み込みに失敗しました。';
+          statusEl.style.color = '#d9534f';
+        };
+        document.head.appendChild(s2);
       };
-      script.onerror = function() {
-        statusEl.textContent = '外部プログラムの読み込みに失敗しました。通信環境を確認してください。';
-        statusEl.style.color = '#d9534f';
-      };
-      document.head.appendChild(script);
+      document.head.appendChild(s1);
     })();
 
     titleInput.addEventListener('input', () => {
@@ -115,8 +122,7 @@
     mercariBtn.addEventListener('click', () => {
       const keyword = titleInput.value.trim();
       if (!keyword) return;
-      const mParts = ['https:', '//', 'https://mercari.com', 'search?keyword='];
-      const url = mParts.join('') + encodeURIComponent(keyword) + '&status=sold_out&sort=created_time&order=desc';
+      const url = 'https://mercari.com' + encodeURIComponent(keyword) + '&status=sold_out&sort=created_time&order=desc';
       window.open(url, '_blank');
     });
 
@@ -128,15 +134,13 @@
       statusEl.textContent = '書籍タイトルを検索中...';
       statusEl.style.color = '#333';
       try {
-        const obdParts = ['https:', '//', 'api.openbd.jp/', 'v1/get?isbn='];
-        const openBdRes = await fetch(obdParts.join('') + isbn);
+        const openBdRes = await fetch('https://openbd.jp' + isbn);
         const openBdData = await openBdRes.json();
         if (openBdData && openBdData[0] && openBdData[0].summary && openBdData[0].summary.title) {
           return openBdData[0].summary.title;
         }
 
-        const gParts = ['https:', '//', 'https://googleapis.com', 'books/v1/volumes?q=isbn:'];
-        const googleRes = await fetch(gParts.join('') + isbn);
+        const googleRes = await fetch('https://googleapis.com:' + isbn);
         const googleData = await googleRes.json();
         if (googleData && googleData.items && googleData.items[0] && googleData.items[0].volumeInfo) {
           return googleData.items[0].volumeInfo.title;
