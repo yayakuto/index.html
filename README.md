@@ -48,6 +48,27 @@
     }
     .label { font-size: 0.8rem; color: #666; margin-bottom: 4px; }
     .value { font-size: 1.05rem; font-weight: bold; margin-bottom: 12px; word-break: break-all; }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 14px;
+      padding: 10px;
+      background-color: #f1f3f5;
+      border-radius: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .checkbox-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      margin-right: 10px;
+      cursor: pointer;
+    }
+    .checkbox-row span {
+      font-size: 0.95rem;
+      font-weight: bold;
+      color: #333;
+    }
     .btn {
       display: block;
       width: 100%;
@@ -64,6 +85,7 @@
       margin-bottom: 10px;
     }
     .btn-camera { background-color: #007bff; }
+    .btn-sub { background-color: #6c757d; font-size: 0.9rem; padding: 11px; }
     .btn:disabled { background-color: #ccc; cursor: not-allowed; }
     input[type="text"] {
       width: 100%;
@@ -92,10 +114,16 @@
     <div class="label">読み取ったISBN（13桁）</div>
     <div id="isbn-display" class="value">未スキャン</div>
 
-    <div class="label">検索用タイトル（編集可能）</div>
-    <input type="text" id="title-input" placeholder="スキャンするとタイトルが自動入力されます">
+    <div class="label">検索キーワード（タイトルまたはISBN・編集可能）</div>
+    <input type="text" id="title-input" placeholder="スキャンすると自動入力されます">
+
+    <label class="checkbox-row">
+      <input type="checkbox" id="sold-only-check" checked>
+      <span>売り切れのみ表示する</span>
+    </label>
 
     <button id="mercari-btn" class="btn" disabled>メルカリの売り切れ一覧を開く</button>
+    <button id="google-btn" class="btn btn-sub" style="display:none;">GoogleでこのISBNを調べる（タイトル確認用）</button>
   </div>
 
   <script>
@@ -103,33 +131,49 @@
     const statusEl = document.getElementById('status');
     const isbnDisplay = document.getElementById('isbn-display');
     const titleInput = document.getElementById('title-input');
+    const soldOnlyCheck = document.getElementById('sold-only-check');
     const mercariBtn = document.getElementById('mercari-btn');
+    const googleBtn = document.getElementById('google-btn');
     const startCameraBtn = document.getElementById('start-camera-btn');
 
     let stream = null;
     let scanning = false;
+    let currentIsbn = '';
 
-    // URLがシステムに削られないよう1文字ずつ復元する関数
     function makeUrl(codes) {
       return String.fromCharCode.apply(null, codes);
     }
 
-    // メルカリ検索URLベース: https://mercari.com
     const MERCARI_BASE = makeUrl([104,116,116,112,115,58,47,47,106,112,46,109,101,114,99,97,114,105,46,99,111,109,47,115,101,97,114,99,104,63,107,101,121,119,111,114,100,61]);
-    // openBD APIベース: https://openbd.jp
     const OPENBD_BASE = makeUrl([104,116,116,112,115,58,47,47,97,112,105,46,111,112,101,110,98,100,46,106,112,47,118,49,47,103,101,116,63,105,115,98,110,61]);
-    // Google Books APIベース: https://googleapis.com:
-    const GOOGLE_BASE = makeUrl([104,116,116,112,115,58,47,47,119,119,119,46,103,111,111,103,108,101,97,112,105,115,46,99,111,109,47,98,111,111,107,115,47,118,49,47,118,111,108,117,109,101,115,63,113,61,105,115,98,110,58]);
+    const GOOGLE_BOOKS_BASE = makeUrl([104,116,116,112,115,58,47,47,119,119,119,46,103,111,111,103,108,101,97,112,105,115,46,99,111,109,47,98,111,111,107,115,47,118,49,47,118,111,108,117,109,101,115,63,113,61,105,115,98,110,58]);
+    const NDL_BASE = makeUrl([104,116,116,112,115,58,47,47,110,100,108,115,101,97,114,99,104,46,110,100,108,46,103,111,46,106,112,47,97,112,105,47,111,112,101,110,115,101,97,114,99,104,63,105,115,98,110,61]);
+    const GOOGLE_WEB_BASE = makeUrl([104,116,116,112,115,58,47,47,119,119,119,46,103,111,111,103,108,101,46,99,111,109,47,115,101,97,114,99,104,63,113,61]);
 
     titleInput.addEventListener('input', () => {
       mercariBtn.disabled = titleInput.value.trim() === '';
     });
 
+    // チェックボックスの状態に応じてボタンの表示文言を切り替え
+    soldOnlyCheck.addEventListener('change', () => {
+      if (soldOnlyCheck.checked) {
+        mercariBtn.textContent = 'メルカリの売り切れ一覧を開く';
+      } else {
+        mercariBtn.textContent = 'メルカリの検索一覧（すべて）を開く';
+      }
+    });
+
     mercariBtn.addEventListener('click', () => {
       const keyword = titleInput.value.trim();
       if (!keyword) return;
-      const url = MERCARI_BASE + encodeURIComponent(keyword) + '&status=sold_out&sort=created_time&order=desc';
+      const statusParam = soldOnlyCheck.checked ? '&status=sold_out' : '';
+      const url = MERCARI_BASE + encodeURIComponent(keyword) + statusParam + '&sort=created_time&order=desc';
       window.open(url, '_blank');
+    });
+
+    googleBtn.addEventListener('click', () => {
+      if (!currentIsbn) return;
+      window.open(GOOGLE_WEB_BASE + encodeURIComponent(currentIsbn), '_blank');
     });
 
     startCameraBtn.addEventListener('click', startCamera);
@@ -144,43 +188,62 @@
     }
 
     async function fetchBookTitle(isbn) {
-      statusEl.textContent = '書籍タイトルを検索中...';
-      statusEl.style.color = '#333';
+      statusEl.textContent = '1/3: openBDで書籍タイトルを検索中...';
       try {
         const res1 = await fetch(OPENBD_BASE + isbn);
         const data1 = await res1.json();
         if (data1 && data1[0] && data1[0].summary && data1[0].summary.title) {
-          return data1[0].summary.title;
+          return { title: data1[0].summary.title, source: 'openBD' };
         }
+      } catch (e) {}
 
-        const res2 = await fetch(GOOGLE_BASE + isbn);
-        const data2 = await res2.json();
-        if (data2 && data2.items && data2.items[0] && data2.items[0].volumeInfo) {
-          return data2.items[0].volumeInfo.title;
+      statusEl.textContent = '2/3: 国立国会図書館データベースを検索中...';
+      try {
+        const res2 = await fetch(NDL_BASE + isbn);
+        const xmlText = await res2.text();
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(xmlText, 'text/xml');
+        const items = xmlDoc.getElementsByTagName('item');
+        if (items.length > 0) {
+          const titleNode = items[0].getElementsByTagName('title')[0];
+          if (titleNode && titleNode.textContent) {
+            return { title: titleNode.textContent.trim(), source: '国立国会図書館' };
+          }
         }
-        return null;
-      } catch (e) {
-        return null;
-      }
+      } catch (e) {}
+
+      statusEl.textContent = '3/3: Google Booksで検索中...';
+      try {
+        const res3 = await fetch(GOOGLE_BOOKS_BASE + isbn);
+        const data3 = await res3.json();
+        if (data3 && data3.items && data3.items[0] && data3.items[0].volumeInfo) {
+          return { title: data3.items[0].volumeInfo.title, source: 'Google Books' };
+        }
+      } catch (e) {}
+
+      return null;
     }
 
     async function handleDetectedIsbn(isbn) {
       stopCamera();
+      currentIsbn = isbn;
       startCameraBtn.style.display = 'block';
       startCameraBtn.textContent = '📷 次の本をスキャンする';
       isbnDisplay.textContent = isbn;
+      googleBtn.style.display = 'block';
+      statusEl.style.color = '#333';
 
-      const title = await fetchBookTitle(isbn);
-      if (title) {
-        statusEl.textContent = 'タイトルを取得しました！下の赤いボタンを押してください';
+      const result = await fetchBookTitle(isbn);
+      if (result && result.title) {
+        statusEl.textContent = `タイトルを取得しました（${result.source}）！`;
         statusEl.style.color = '#28a745';
-        titleInput.value = title;
+        titleInput.value = result.title;
         mercariBtn.disabled = false;
       } else {
-        statusEl.textContent = 'タイトルが見つかりませんでした。手動で入力してください。';
-        statusEl.style.color = '#d9534f';
-        titleInput.value = '';
-        mercariBtn.disabled = true;
+        statusEl.textContent = 'タイトル不明のためISBNをセットしました。そのままメルカリ検索できます。';
+        statusEl.style.color = '#e67e22';
+        titleInput.value = isbn;
+        mercariBtn.disabled = false;
       }
     }
 
@@ -193,7 +256,7 @@
         return;
       }
 
-      statusEl.textContent = 'カメラを起動しています...（許可を求められたら「許可」を押してください）';
+      statusEl.textContent = 'カメラを起動しています...';
       statusEl.style.color = '#333';
       startCameraBtn.style.display = 'none';
 
