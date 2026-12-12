@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>書籍バーコード → メルカリ相場リサーチ</title>
+  <title>バーコード → メルカリ相場リサーチ</title>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -22,7 +22,7 @@
       background: #000;
       border-radius: 8px;
       overflow: hidden;
-      margin-bottom: 16px;
+      margin-bottom: 12px;
     }
     video {
       width: 100%;
@@ -82,10 +82,10 @@
       cursor: pointer;
       text-align: center;
       box-sizing: border-box;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
     .btn-camera { background-color: #007bff; }
-    .btn-sub { background-color: #6c757d; font-size: 0.9rem; padding: 11px; }
+    .btn-sub { background-color: #6c757d; font-size: 0.9rem; padding: 11px; margin-bottom: 0; }
     .btn:disabled { background-color: #ccc; cursor: not-allowed; }
     input[type="text"] {
       width: 100%;
@@ -103,11 +103,11 @@
 
   <h1>📚 本のバーコード → メルカリ相場</h1>
 
-  <button id="start-camera-btn" class="btn btn-camera">📷 カメラを起動する</button>
   <div class="video-box">
     <video id="video" playsinline muted></video>
     <div class="guide-line"></div>
   </div>
+  <button id="start-camera-btn" class="btn btn-camera">📷 カメラを起動する</button>
   <div id="status">準備完了！上の青いボタンを押してください</div>
 
   <div class="card">
@@ -154,7 +154,6 @@
       mercariBtn.disabled = titleInput.value.trim() === '';
     });
 
-    // チェックボックスの状態に応じてボタンの表示文言を切り替え
     soldOnlyCheck.addEventListener('change', () => {
       if (soldOnlyCheck.checked) {
         mercariBtn.textContent = 'メルカリの売り切れ一覧を開く';
