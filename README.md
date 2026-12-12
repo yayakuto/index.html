@@ -4,7 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>書籍バーコード → メルカリ相場リサーチ</title>
-  <script src="https://unpkg.com"></script>
+  <script>
+    (function() {
+      var s = document.createElement('script');
+      s.src = 'https://' + 'https://unpkg.com';
+      document.head.appendChild(s);
+    })();
+  </script>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -98,7 +104,8 @@
     mercariBtn.addEventListener('click', () => {
       const keyword = titleInput.value.trim();
       if (!keyword) return;
-      const url = 'https://mercari.com' + encodeURIComponent(keyword) + '&status=sold_out&sort=created_time&order=desc';
+      const baseUrl = 'https://' + 'https://mercari.com';
+      const url = baseUrl + encodeURIComponent(keyword) + '&status=sold_out&sort=created_time&order=desc';
       window.open(url, '_blank');
     });
 
@@ -109,13 +116,15 @@
     async function fetchBookTitle(isbn) {
       statusEl.textContent = '書籍タイトルを検索中...';
       try {
-        const openBdRes = await fetch('https://openbd.jp' + isbn);
+        const openBdUrl = 'https://' + 'api.openbd.jp/v1/get?isbn=' + isbn;
+        const openBdRes = await fetch(openBdUrl);
         const openBdData = await openBdRes.json();
         if (openBdData && openBdData[0] && openBdData[0].summary && openBdData[0].summary.title) {
           return openBdData[0].summary.title;
         }
 
-        const googleRes = await fetch('https://googleapis.com:' + isbn);
+        const googleUrl = 'https://' + 'https://googleapis.com:' + isbn;
+        const googleRes = await fetch(googleUrl);
         const googleData = await googleRes.json();
         if (googleData && googleData.items && googleData.items[0] && googleData.items[0].volumeInfo) {
           return googleData.items[0].volumeInfo.title;
@@ -157,7 +166,7 @@
 
     async function startScanner() {
       if (typeof Html5Qrcode === 'undefined') {
-        statusEl.textContent = '読み取り機能の読み込みに失敗しました。通信環境を確認して再読み込みしてください。';
+        statusEl.textContent = '読み取り機能を準備中です。2〜3秒待ってからもう一度青いボタンを押してください。';
         return;
       }
 
