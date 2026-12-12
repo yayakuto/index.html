@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>バーコード → メルカリ相場リサーチ</title>
+  <title>書籍バーコード → メルカリ相場リサーチ</title>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -82,9 +82,10 @@
       cursor: pointer;
       text-align: center;
       box-sizing: border-box;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .btn-camera { background-color: #007bff; }
+    .btn-isbn { background-color: #d9534f; }
     .btn-sub { background-color: #6c757d; font-size: 0.9rem; padding: 11px; margin-bottom: 0; }
     .btn:disabled { background-color: #ccc; cursor: not-allowed; }
     input[type="text"] {
@@ -114,15 +115,16 @@
     <div class="label">読み取ったISBN（13桁）</div>
     <div id="isbn-display" class="value">未スキャン</div>
 
-    <div class="label">検索キーワード（タイトルまたはISBN・編集可能）</div>
-    <input type="text" id="title-input" placeholder="スキャンすると自動入力されます">
+    <div class="label">検索用タイトル（編集可能）</div>
+    <input type="text" id="title-input" placeholder="スキャンするとタイトルが自動入力されます">
 
     <label class="checkbox-row">
       <input type="checkbox" id="sold-only-check" checked>
       <span>売り切れのみ表示する</span>
     </label>
 
-    <button id="mercari-btn" class="btn" disabled>メルカリの売り切れ一覧を開く</button>
+    <button id="mercari-btn" class="btn" disabled>タイトルでメルカリ（売り切れ）を開く</button>
+    <button id="mercari-isbn-btn" class="btn btn-isbn" disabled>ISBNのみでメルカリ（売り切れ）を開く</button>
     <button id="google-btn" class="btn btn-sub" style="display:none;">GoogleでこのISBNを調べる（タイトル確認用）</button>
   </div>
 
@@ -133,6 +135,7 @@
     const titleInput = document.getElementById('title-input');
     const soldOnlyCheck = document.getElementById('sold-only-check');
     const mercariBtn = document.getElementById('mercari-btn');
+    const mercariIsbnBtn = document.getElementById('mercari-isbn-btn');
     const googleBtn = document.getElementById('google-btn');
     const startCameraBtn = document.getElementById('start-camera-btn');
 
@@ -150,24 +153,31 @@
     const NDL_BASE = makeUrl([104,116,116,112,115,58,47,47,110,100,108,115,101,97,114,99,104,46,110,100,108,46,103,111,46,106,112,47,97,112,105,47,111,112,101,110,115,101,97,114,99,104,63,105,115,98,110,61]);
     const GOOGLE_WEB_BASE = makeUrl([104,116,116,112,115,58,47,47,119,119,119,46,103,111,111,103,108,101,46,99,111,109,47,115,101,97,114,99,104,63,113,61]);
 
+    function updateButtonLabels() {
+      const suffix = soldOnlyCheck.checked ? '（売り切れ）' : '（すべて）';
+      mercariBtn.textContent = 'タイトルでメルカリ' + suffix + 'を開く';
+      mercariIsbnBtn.textContent = 'ISBNのみでメルカリ' + suffix + 'を開く';
+    }
+
     titleInput.addEventListener('input', () => {
       mercariBtn.disabled = titleInput.value.trim() === '';
     });
 
-    soldOnlyCheck.addEventListener('change', () => {
-      if (soldOnlyCheck.checked) {
-        mercariBtn.textContent = 'メルカリの売り切れ一覧を開く';
-      } else {
-        mercariBtn.textContent = 'メルカリの検索一覧（すべて）を開く';
-      }
-    });
+    soldOnlyCheck.addEventListener('change', updateButtonLabels);
 
-    mercariBtn.addEventListener('click', () => {
-      const keyword = titleInput.value.trim();
+    function openMercariSearch(keyword) {
       if (!keyword) return;
       const statusParam = soldOnlyCheck.checked ? '&status=sold_out' : '';
       const url = MERCARI_BASE + encodeURIComponent(keyword) + statusParam + '&sort=created_time&order=desc';
       window.open(url, '_blank');
+    }
+
+    mercariBtn.addEventListener('click', () => {
+      openMercariSearch(titleInput.value.trim());
+    });
+
+    mercariIsbnBtn.addEventListener('click', () => {
+      openMercariSearch(currentIsbn);
     });
 
     googleBtn.addEventListener('click', () => {
@@ -229,6 +239,7 @@
       startCameraBtn.style.display = 'block';
       startCameraBtn.textContent = '📷 次の本をスキャンする';
       isbnDisplay.textContent = isbn;
+      mercariIsbnBtn.disabled = false;
       googleBtn.style.display = 'block';
       statusEl.style.color = '#333';
 
@@ -239,10 +250,10 @@
         titleInput.value = result.title;
         mercariBtn.disabled = false;
       } else {
-        statusEl.textContent = 'タイトル不明のためISBNをセットしました。そのままメルカリ検索できます。';
+        statusEl.textContent = 'タイトルが見つかりませんでした。下のISBNボタンで検索できます。';
         statusEl.style.color = '#e67e22';
-        titleInput.value = isbn;
-        mercariBtn.disabled = false;
+        titleInput.value = '';
+        mercariBtn.disabled = true;
       }
     }
 
@@ -279,23 +290,3 @@
               const code = barcode.rawValue;
               if (/^97[89]\d{10}$/.test(code)) {
                 await handleDetectedIsbn(code);
-                return;
-              }
-            }
-          } catch (e) {}
-          if (scanning) {
-            requestAnimationFrame(scanLoop);
-          }
-        };
-        scanLoop();
-
-      } catch (err) {
-        scanning = false;
-        startCameraBtn.style.display = 'block';
-        statusEl.textContent = 'カメラを起動できませんでした: ' + err.message;
-        statusEl.style.color = '#d9534f';
-      }
-    }
-  </script>
-</body>
-</html>
