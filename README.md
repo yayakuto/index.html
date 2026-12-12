@@ -1,5 +1,3 @@
-# index.
-html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -20,6 +18,7 @@ html
     h1 { font-size: 1.2rem; margin-bottom: 16px; }
     #reader {
       width: 100%;
+      min-height: 250px;
       background: #000;
       border-radius: 8px;
       overflow: hidden;
@@ -50,6 +49,7 @@ html
       box-sizing: border-box;
       margin-bottom: 10px;
     }
+    .btn-camera { background-color: #007bff; }
     .btn-secondary { background-color: #555; }
     .btn:disabled { background-color: #ccc; cursor: not-allowed; }
     input[type="text"] {
@@ -68,8 +68,9 @@ html
 
   <h1>📚 本のバーコード → メルカリ相場</h1>
 
+  <button id="start-camera-btn" class="btn btn-camera">📷 カメラを起動する</button>
   <div id="reader"></div>
-  <div id="status">カメラを起動中...</div>
+  <div id="status">上の青いボタンを押してカメラを起動してください</div>
 
   <div class="card">
     <div class="label">読み取ったISBN（13桁）</div>
@@ -79,7 +80,6 @@ html
     <input type="text" id="title-input" placeholder="スキャンするとタイトルが自動入力されます">
 
     <button id="mercari-btn" class="btn" disabled>メルカリの売り切れ一覧を開く</button>
-    <button id="rescan-btn" class="btn btn-secondary" style="display:none;">次の本をスキャンする</button>
   </div>
 
   <script>
@@ -90,7 +90,7 @@ html
     const isbnDisplay = document.getElementById('isbn-display');
     const titleInput = document.getElementById('title-input');
     const mercariBtn = document.getElementById('mercari-btn');
-    const rescanBtn = document.getElementById('rescan-btn');
+    const startCameraBtn = document.getElementById('start-camera-btn');
 
     titleInput.addEventListener('input', () => {
       mercariBtn.disabled = titleInput.value.trim() === '';
@@ -103,7 +103,7 @@ html
       window.open(url, '_blank');
     });
 
-    rescanBtn.addEventListener('click', () => {
+    startCameraBtn.addEventListener('click', () => {
       startScanner();
     });
 
@@ -138,7 +138,8 @@ html
       isScanning = false;
 
       await html5QrCode.stop();
-      rescanBtn.style.display = 'block';
+      startCameraBtn.style.display = 'block';
+      startCameraBtn.textContent = '📷 次の本をスキャンする';
       isbnDisplay.textContent = decodedText;
 
       const title = await fetchBookTitle(decodedText);
@@ -158,30 +159,34 @@ html
       }
     }
 
-    function startScanner() {
-      statusEl.textContent = '上のバーコード（978〜）を枠内に映してください';
+    async function startScanner() {
+      if (isScanning) return;
+      statusEl.textContent = 'カメラを起動しています...（許可を求められたら「許可」を押してください）';
       statusEl.style.color = '#333';
-      rescanBtn.style.display = 'none';
+      startCameraBtn.style.display = 'none';
       isScanning = true;
 
       if (!html5QrCode) {
         html5QrCode = new Html5Qrcode("reader");
       }
 
-      html5QrCode.start(
-        { facingMode: "environment" },
-        {
-          fps: 10,
-          qrbox: { width: 280, height: 100 }
-        },
-        onScanSuccess
-      ).catch(err => {
-        statusEl.textContent = 'カメラの起動に失敗しました。HTTPS環境か権限を確認してください。';
-        console.error(err);
-      });
+      try {
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 280, height: 100 }
+          },
+          onScanSuccess
+        );
+        statusEl.textContent = '上のバーコード（978〜）を枠内に映してください';
+      } catch (err) {
+        isScanning = false;
+        startCameraBtn.style.display = 'block';
+        statusEl.textContent = 'カメラを起動できませんでした。エラー内容: ' + err;
+        statusEl.style.color = '#d9534f';
+      }
     }
-
-    window.addEventListener('load', startScanner);
   </script>
 </body>
 </html>
