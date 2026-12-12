@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>書籍バーコード → メルカリ相場リサーチ</title>
-  <script src="https://unpkg.com" type="text/javascript"></script>
+  <script src="https://unpkg.com"></script>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -50,7 +50,6 @@
       margin-bottom: 10px;
     }
     .btn-camera { background-color: #007bff; }
-    .btn-secondary { background-color: #555; }
     .btn:disabled { background-color: #ccc; cursor: not-allowed; }
     input[type="text"] {
       width: 100%;
@@ -99,7 +98,7 @@
     mercariBtn.addEventListener('click', () => {
       const keyword = titleInput.value.trim();
       if (!keyword) return;
-      const url = `https://mercari.com{encodeURIComponent(keyword)}&status=sold_out&sort=created_time&order=desc`;
+      const url = 'https://mercari.com' + encodeURIComponent(keyword) + '&status=sold_out&sort=created_time&order=desc';
       window.open(url, '_blank');
     });
 
@@ -110,13 +109,13 @@
     async function fetchBookTitle(isbn) {
       statusEl.textContent = '書籍タイトルを検索中...';
       try {
-        const openBdRes = await fetch(`https://openbd.jp{isbn}`);
+        const openBdRes = await fetch('https://openbd.jp' + isbn);
         const openBdData = await openBdRes.json();
         if (openBdData && openBdData[0] && openBdData[0].summary && openBdData[0].summary.title) {
           return openBdData[0].summary.title;
         }
 
-        const googleRes = await fetch(`https://googleapis.com{isbn}`);
+        const googleRes = await fetch('https://googleapis.com:' + isbn);
         const googleData = await googleRes.json();
         if (googleData && googleData.items && googleData.items[0] && googleData.items[0].volumeInfo) {
           return googleData.items[0].volumeInfo.title;
@@ -144,13 +143,10 @@
 
       const title = await fetchBookTitle(decodedText);
       if (title) {
-        statusEl.textContent = 'タイトルを取得しました！';
+        statusEl.textContent = 'タイトルを取得しました！下の赤いボタンを押してください';
         statusEl.style.color = '#28a745';
         titleInput.value = title;
         mercariBtn.disabled = false;
-
-        const url = `https://mercari.com{encodeURIComponent(title)}&status=sold_out&sort=created_time&order=desc`;
-        window.open(url, '_blank');
       } else {
         statusEl.textContent = 'タイトルが見つかりませんでした。手動で入力してください。';
         statusEl.style.color = '#d9534f';
@@ -160,6 +156,11 @@
     }
 
     async function startScanner() {
+      if (typeof Html5Qrcode === 'undefined') {
+        statusEl.textContent = '読み取り機能の読み込みに失敗しました。通信環境を確認して再読み込みしてください。';
+        return;
+      }
+
       if (isScanning) return;
       statusEl.textContent = 'カメラを起動しています...（許可を求められたら「許可」を押してください）';
       statusEl.style.color = '#333';
