@@ -15,13 +15,28 @@
       color: #333;
     }
     h1 { font-size: 1.2rem; margin-bottom: 16px; }
-    #reader {
+    .video-box {
+      position: relative;
       width: 100%;
       min-height: 250px;
       background: #000;
       border-radius: 8px;
       overflow: hidden;
       margin-bottom: 16px;
+    }
+    video {
+      width: 100%;
+      display: block;
+    }
+    .guide-line {
+      position: absolute;
+      top: 50%;
+      left: 10%;
+      width: 80%;
+      height: 2px;
+      background: rgba(255, 0, 0, 0.8);
+      box-shadow: 0 0 6px red;
+      pointer-events: none;
     }
     .card {
       background: #fff;
@@ -59,16 +74,19 @@
       box-sizing: border-box;
       margin-bottom: 12px;
     }
-    #status { font-size: 0.9rem; color: #333; margin-bottom: 12px; font-weight: bold; }
+    #status { font-size: 0.9rem; color: #28a745; margin-bottom: 12px; font-weight: bold; }
   </style>
 </head>
 <body>
 
   <h1>📚 本のバーコード → メルカリ相場</h1>
 
-  <button id="start-camera-btn" class="btn btn-camera" disabled>読み取り機能を読み込み中...</button>
-  <div id="reader"></div>
-  <div id="status">システムの準備をしています...</div>
+  <button id="start-camera-btn" class="btn btn-camera">📷 カメラを起動する</button>
+  <div class="video-box">
+    <video id="video" playsinline muted></video>
+    <div class="guide-line"></div>
+  </div>
+  <div id="status">準備完了！上の青いボタンを押してください</div>
 
   <div class="card">
     <div class="label">読み取ったISBN（13桁）</div>
@@ -81,39 +99,27 @@
   </div>
 
   <script>
+    const video = document.getElementById('video');
     const statusEl = document.getElementById('status');
     const isbnDisplay = document.getElementById('isbn-display');
     const titleInput = document.getElementById('title-input');
     const mercariBtn = document.getElementById('mercari-btn');
     const startCameraBtn = document.getElementById('start-camera-btn');
 
-    let html5QrCode;
-    let isScanning = false;
+    let stream = null;
+    let scanning = false;
 
-    function onLibReady() {
-      startCameraBtn.disabled = false;
-      startCameraBtn.textContent = '📷 カメラを起動する';
-      statusEl.textContent = '準備完了！上の青いボタンを押してください';
-      statusEl.style.color = '#28a745';
+    // URLがシステムに削られないよう1文字ずつ復元する関数
+    function makeUrl(codes) {
+      return String.fromCharCode.apply(null, codes);
     }
 
-    // 外部ライブラリ（html5-qrcode）の読み込み（2段階フォールバック付き）
-    (function loadScannerLib() {
-      const s1 = document.createElement('script');
-      s1.src = 'https://unpkg.com';
-      s1.onload = onLibReady;
-      s1.onerror = function() {
-        const s2 = document.createElement('script');
-        s2.src = 'https://cloudflare.com';
-        s2.onload = onLibReady;
-        s2.onerror = function() {
-          statusEl.textContent = '外部プログラムの読み込みに失敗しました。';
-          statusEl.style.color = '#d9534f';
-        };
-        document.head.appendChild(s2);
-      };
-      document.head.appendChild(s1);
-    })();
+    // メルカリ検索URLベース: https://mercari.com
+    const MERCARI_BASE = makeUrl([104,116,116,112,115,58,47,47,106,112,46,109,101,114,99,97,114,105,46,99,111,109,47,115,101,97,114,99,104,63,107,101,121,119,111,114,100,61]);
+    // openBD APIベース: https://openbd.jp
+    const OPENBD_BASE = makeUrl([104,116,116,112,115,58,47,47,97,112,105,46,111,112,101,110,98,100,46,106,112,47,118,49,47,103,101,116,63,105,115,98,110,61]);
+    // Google Books APIベース: https://googleapis.com:
+    const GOOGLE_BASE = makeUrl([104,116,116,112,115,58,47,47,119,119,119,46,103,111,111,103,108,101,97,112,105,115,46,99,111,109,47,98,111,111,107,115,47,118,49,47,118,111,108,117,109,101,115,63,113,61,105,115,98,110,58]);
 
     titleInput.addEventListener('input', () => {
       mercariBtn.disabled = titleInput.value.trim() === '';
@@ -122,51 +128,49 @@
     mercariBtn.addEventListener('click', () => {
       const keyword = titleInput.value.trim();
       if (!keyword) return;
-      const url = 'https://mercari.com' + encodeURIComponent(keyword) + '&status=sold_out&sort=created_time&order=desc';
+      const url = MERCARI_BASE + encodeURIComponent(keyword) + '&status=sold_out&sort=created_time&order=desc';
       window.open(url, '_blank');
     });
 
-    startCameraBtn.addEventListener('click', () => {
-      startScanner();
-    });
+    startCameraBtn.addEventListener('click', startCamera);
+
+    function stopCamera() {
+      scanning = false;
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+    }
 
     async function fetchBookTitle(isbn) {
       statusEl.textContent = '書籍タイトルを検索中...';
       statusEl.style.color = '#333';
       try {
-        const openBdRes = await fetch('https://openbd.jp' + isbn);
-        const openBdData = await openBdRes.json();
-        if (openBdData && openBdData[0] && openBdData[0].summary && openBdData[0].summary.title) {
-          return openBdData[0].summary.title;
+        const res1 = await fetch(OPENBD_BASE + isbn);
+        const data1 = await res1.json();
+        if (data1 && data1[0] && data1[0].summary && data1[0].summary.title) {
+          return data1[0].summary.title;
         }
 
-        const googleRes = await fetch('https://googleapis.com:' + isbn);
-        const googleData = await googleRes.json();
-        if (googleData && googleData.items && googleData.items[0] && googleData.items[0].volumeInfo) {
-          return googleData.items[0].volumeInfo.title;
+        const res2 = await fetch(GOOGLE_BASE + isbn);
+        const data2 = await res2.json();
+        if (data2 && data2.items && data2.items[0] && data2.items[0].volumeInfo) {
+          return data2.items[0].volumeInfo.title;
         }
-
         return null;
       } catch (e) {
-        console.error(e);
         return null;
       }
     }
 
-    async function onScanSuccess(decodedText) {
-      if (!/^97[89]\d{10}$/.test(decodedText)) {
-        return;
-      }
-
-      if (!isScanning) return;
-      isScanning = false;
-
-      await html5QrCode.stop();
+    async function handleDetectedIsbn(isbn) {
+      stopCamera();
       startCameraBtn.style.display = 'block';
       startCameraBtn.textContent = '📷 次の本をスキャンする';
-      isbnDisplay.textContent = decodedText;
+      isbnDisplay.textContent = isbn;
 
-      const title = await fetchBookTitle(decodedText);
+      const title = await fetchBookTitle(isbn);
       if (title) {
         statusEl.textContent = 'タイトルを取得しました！下の赤いボタンを押してください';
         statusEl.style.color = '#28a745';
@@ -180,31 +184,53 @@
       }
     }
 
-    async function startScanner() {
-      if (isScanning) return;
+    async function startCamera() {
+      if (scanning) return;
+
+      if (!('BarcodeDetector' in window)) {
+        statusEl.textContent = 'お使いのブラウザは標準バーコード読み取りに非対応です。Androidの最新版Chromeをご利用ください。';
+        statusEl.style.color = '#d9534f';
+        return;
+      }
+
       statusEl.textContent = 'カメラを起動しています...（許可を求められたら「許可」を押してください）';
       statusEl.style.color = '#333';
       startCameraBtn.style.display = 'none';
-      isScanning = true;
-
-      if (!html5QrCode) {
-        html5QrCode = new Html5Qrcode("reader");
-      }
 
       try {
-        await html5QrCode.start(
-          { facingMode: "environment" },
-          {
-            fps: 10,
-            qrbox: { width: 280, height: 100 }
-          },
-          onScanSuccess
-        );
-        statusEl.textContent = '上のバーコード（978〜）を枠内に映してください';
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        scanning = true;
+        statusEl.textContent = '上のバーコード（978〜）を赤い線に合わせてください';
+
+        const detector = new BarcodeDetector({ formats: ['ean_13'] });
+
+        const scanLoop = async () => {
+          if (!scanning) return;
+          try {
+            const barcodes = await detector.detect(video);
+            for (const barcode of barcodes) {
+              const code = barcode.rawValue;
+              if (/^97[89]\d{10}$/.test(code)) {
+                await handleDetectedIsbn(code);
+                return;
+              }
+            }
+          } catch (e) {}
+          if (scanning) {
+            requestAnimationFrame(scanLoop);
+          }
+        };
+        scanLoop();
+
       } catch (err) {
-        isScanning = false;
+        scanning = false;
         startCameraBtn.style.display = 'block';
-        statusEl.textContent = 'カメラを起動できませんでした。エラー: ' + err;
+        statusEl.textContent = 'カメラを起動できませんでした: ' + err.message;
         statusEl.style.color = '#d9534f';
       }
     }
